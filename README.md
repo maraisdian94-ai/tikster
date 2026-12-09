@@ -8,6 +8,7 @@ Runs as a Cloudflare Worker (free) with static assets and a D1 database.
 - `public/index.html` is the whole page (no build step).
 - `src/worker.js` sends `/api/*` to `src/api.js` and serves the page for everything else.
 - `src/api.js`: list papers (public), log in/out, add/edit/delete (admins only). The table is created automatically.
+  New columns (like `doneDate` for Voltooi op) are added to an existing database automatically on the first request.
 - `wrangler.jsonc`: Worker config. The `tikster` D1 database is created on first deploy if missing.
 
 ## Cloudflare build settings
