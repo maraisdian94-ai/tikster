@@ -64,7 +64,7 @@ th button.sort:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
 th[aria-sort] button.sort{color:var(--ink);text-decoration:underline dotted;text-underline-offset:4px}
 .date{white-space:nowrap}.stack td.date::before{color:var(--mute);font-weight:400}.late{color:var(--red);font-weight:700}.soon{color:light-dark(#9a6700,#ffcc1a);font-weight:700}
 .pill{display:inline-flex;align-items:center;gap:8px;padding:4px 12px;border-radius:999px;background:var(--panel);font-weight:700;font-size:15px;white-space:nowrap}
-td select{min-height:40px;padding:6px 10px}
+td select,td input[type=date]{min-height:40px;padding:6px 10px}
 .note{color:var(--mute);font-size:15px}
 .empty{padding:36px 16px;text-align:center;color:var(--mute);border:2px dashed var(--line);border-radius:12px}
 .msg{padding:10px 14px;border-radius:10px;background:var(--panel);margin:0 0 12px}
@@ -126,6 +126,7 @@ textarea{min-height:180px;resize:vertical}
     <label>Graad<input id="f-grade" required maxlength="10" list="grades" placeholder="bv. 10"></label>
     <label>Status<select id="f-status"></select></label>
     <div class="two"><label>Begindatum<input id="f-start" type="date"></label><label>Sperdatum<input id="f-deadline" type="date"></label></div>
+    <label>Voltooi op (die dag wat dit klaar getik is)<input id="f-done" type="date"></label>
     <label>Nota (opsioneel)<input id="f-note" maxlength="140" placeholder="bv. Wag vir diagramme"></label>
     <div class="row">
       <button type="button" class="danger grow" id="f-del" hidden>Skrap</button>
@@ -177,7 +178,7 @@ $("f-status").innerHTML=STATUSES.map(s=>`<option value="${s.k}">${s.t}</option>`
 
 const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`};
 const fmtDate=v=>v?new Date(v+"T12:00:00").toLocaleDateString("af-ZA",{day:"numeric",month:"short"}):"";
-const COLS=[["subject","Vak"],["teacher","Onderwyser"],["grade","Graad"],["status","Status"],["startDate","Begin"],["deadline","Sperdatum"]];
+const COLS=[["subject","Vak"],["teacher","Onderwyser"],["grade","Graad"],["status","Status"],["startDate","Begin"],["deadline","Sperdatum"],["doneDate","Voltooi op"]];
 // The list is sorted by deadline only: oldest first (default) or newest first. Papers without a deadline go last.
 let sortDir=1;
 try{if(localStorage.getItem("tikSortDir")==="-1")sortDir=-1}catch(e){}
@@ -203,13 +204,14 @@ function render(){
     .sort(cmp);
   $("sort").value=String(sortDir);
   if(!loaded)return;
+  if(document.activeElement?.dataset?.dd)return; // don't redraw while a completion date is being picked
   if(!n){$("list").innerHTML=`<div class="empty">${canEdit?"Nog geen vraestelle nie. Gebruik <b>Voeg vraestel by</b> of <b>Voeg baie by</b> om die lys te begin.":"Nog geen vraestelle op die lys nie. Kyk later weer."}</div>`;return}
   if(!view.length){$("list").innerHTML=`<div class="empty">Geen vraestelle pas nie. Probeer ’n ander naam of maak die filters skoon.</div>`;return}
   $("list").innerHTML=`<table class="stack"><thead><tr>${COLS.map(([k,t])=>k==="deadline"?`<th aria-sort="${sortDir>0?"ascending":"descending"}"><button class="sort" data-sort="deadline" title="Klik om die volgorde om te draai">${t}${sortDir>0?" ▲":" ▼"}</button></th>`:`<th>${t}</th>`).join("")}${canEdit?"<th></th>":""}</tr></thead><tbody>`+
     view.map(r=>{const s=STATUSES[SI[r.status||"todo"]]||STATUSES[0];
       const st=canEdit?`<select data-st="${esc(r.id)}" aria-label="Status van ${esc(r.subject)}">${STATUSES.map(o=>`<option value="${o.k}"${o.k===s.k?" selected":""}>${o.t}</option>`).join("")}</select>`
         :`<span class="pill"><i class="dot" style="background:${s.c}"></i>${s.t}</span>`;
-      return `<tr><td class="subj">${esc(r.subject)}${r.note?`<div class="note">${esc(r.note)}</div>`:""}</td><td>${esc(r.teacher)}</td><td>${esc(r.grade)}</td><td>${st}</td><td class="date">${fmtDate(r.startDate)}</td><td class="date${dl(r)}">${fmtDate(r.deadline)}${dl(r)===" late"?" (laat)":""}</td>${canEdit?`<td><button class="ghost" data-ed="${esc(r.id)}">Wysig</button></td>`:""}</tr>`}).join("")+`</tbody></table>`;
+      return `<tr><td class="subj">${esc(r.subject)}${r.note?`<div class="note">${esc(r.note)}</div>`:""}</td><td>${esc(r.teacher)}</td><td>${esc(r.grade)}</td><td>${st}</td><td class="date">${fmtDate(r.startDate)}</td><td class="date${dl(r)}">${fmtDate(r.deadline)}${dl(r)===" late"?" (laat)":""}</td><td class="date">${canEdit?`<input type="date" data-dd="${esc(r.id)}" value="${esc(r.doneDate||"")}" aria-label="Voltooi op vir ${esc(r.subject)}">`:fmtDate(r.doneDate)}</td>${canEdit?`<td><button class="ghost" data-ed="${esc(r.id)}">Wysig</button></td>`:""}</tr>`}).join("")+`</tbody></table>`;
 }
 
 function note(t,err){$("note").innerHTML=t?`<p class="msg${err?" err":""}">${esc(t)}</p>`:""}
@@ -220,23 +222,26 @@ $("q").addEventListener("input",render);
 function setSort(d){sortDir=d;try{localStorage.setItem("tikSortDir",String(d))}catch(e){}render()}
 $("sort").addEventListener("change",e=>setSort(Number(e.target.value)));$("grade").addEventListener("change",render);
 
-$("list").addEventListener("change",async e=>{const id=e.target.dataset.st;if(!id||!col)return;
+$("list").addEventListener("change",async e=>{const dd=e.target.dataset.dd;
+  if(dd&&col){try{await col.doc(dd).update({doneDate:e.target.value,updatedAt:Date.now()});note("")}catch(err){failed(err)}return}
+  const id=e.target.dataset.st;if(!id||!col)return;
   const r=rows.find(x=>x.id===id),upd={status:e.target.value,updatedAt:Date.now()};
   if(upd.status!=="todo"&&r&&!r.startDate)upd.startDate=today();
+  if((upd.status==="done"||upd.status==="collected")&&r&&!r.doneDate)upd.doneDate=today();
   try{await col.doc(id).update(upd);note("")}catch(err){failed(err)}});
 $("list").addEventListener("click",e=>{const sb=e.target.closest("[data-sort]");if(sb){setSort(-sortDir);return}
   const id=e.target.dataset.ed;if(id)openForm(rows.find(r=>r.id===id))});
 
 function openForm(r){editing=r||null;$("ft").textContent=r?"Wysig vraestel":"Voeg ’n vraestel by";
   $("f-subject").value=r?.subject||"";$("f-teacher").value=r?.teacher||"";$("f-grade").value=r?.grade||"";
-  $("f-status").value=r?.status||"todo";$("f-note").value=r?.note||"";$("f-start").value=r?.startDate||"";$("f-deadline").value=r?.deadline||"";$("f-del").hidden=!r;$("f-del").textContent="Skrap";
+  $("f-status").value=r?.status||"todo";$("f-note").value=r?.note||"";$("f-start").value=r?.startDate||"";$("f-deadline").value=r?.deadline||"";$("f-done").value=r?.doneDate||"";$("f-del").hidden=!r;$("f-del").textContent="Skrap";
   formStart=formState();$("sheet").classList.add("on");$("f-subject").focus()}
 function closeAll(){$("sheet").classList.remove("on");$("bsheet").classList.remove("on")}
 $("add").onclick=()=>openForm();$("f-cancel").onclick=closeAll;$("b-cancel").onclick=closeAll;
 document.addEventListener("keydown",e=>{if(e.key==="Escape"){closeAll();$("lsheet").classList.remove("on")}});
 for(const s of [$("sheet"),$("bsheet")])s.addEventListener("click",e=>{if(e.target===s)closeAll()});
 // X on the paper form and the bulk form saves any changes, then closes. X on sign-in just closes.
-const formState=()=>["f-subject","f-teacher","f-grade","f-status","f-note","f-start","f-deadline"].map(i=>$(i).value.trim()).join("\u0001");
+const formState=()=>["f-subject","f-teacher","f-grade","f-status","f-note","f-start","f-deadline","f-done"].map(i=>$(i).value.trim()).join("\u0001");
 let formStart="";
 $("sheet").querySelector("button.x").addEventListener("click",()=>{if(formState()!==formStart)$("form").requestSubmit();else closeAll()});
 $("bsheet").querySelector("button.x").addEventListener("click",()=>{if(parse().length)$("bform").requestSubmit();else closeAll()});
@@ -244,8 +249,9 @@ $("lsheet").querySelector("button.x").addEventListener("click",()=>$("lsheet").c
 
 $("form").addEventListener("submit",async e=>{e.preventDefault();if(!col)return;
   const d={subject:$("f-subject").value.trim(),teacher:$("f-teacher").value.trim(),grade:$("f-grade").value.trim(),
-    status:$("f-status").value,note:$("f-note").value.trim(),startDate:$("f-start").value,deadline:$("f-deadline").value,updatedAt:Date.now()};
+    status:$("f-status").value,note:$("f-note").value.trim(),startDate:$("f-start").value,deadline:$("f-deadline").value,doneDate:$("f-done").value,updatedAt:Date.now()};
   if(d.status!=="todo"&&!d.startDate)d.startDate=today();
+  if((d.status==="done"||d.status==="collected")&&!d.doneDate)d.doneDate=today();
   if(!d.subject||!d.teacher||!d.grade)return;
   $("f-save").disabled=true;
   try{editing?await col.doc(editing.id).set(d):await col.add(d);closeAll();note("")}catch(err){failed(err)}
